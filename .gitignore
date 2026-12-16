@@ -1,0 +1,60 @@
+# Python
+
+venv/
+
+__pycache__/
+
+*.pyc
+
+*.pyo
+
+# Build files
+
+build/
+
+*.o
+
+*.so
+
+*.dylib
+
+# Executables
+
+engine_bench
+
+layer_bench
+
+test_engine
+
+test_matrix
+
+test_operations
+
+test_batch_inference
+
+# Dataset
+
+data/MNIST/
+
+# Generated benchmark outputs
+
+cpp_logits.txt
+
+test_input_batch.txt
+
+pytorch_logits_batch.txt
+
+# OS
+
+.DS_Store
+
+
+# Editor settings
+.vscode/
+
+# Compiled executable
+nn_engine
+
+# Generated test data
+pytorch_logits.txt
+test_input.txt
