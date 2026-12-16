@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>C++ Neural Network Inference Engine</title>
+<meta name="claude:search" content="Interactive visual explainer of a from-scratch C++ neural network inference engine for MNIST. Shows the training-to-inference pipeline, matrix multiplication kernel benchmarks (naive, loop-reordered, cache-blocked, OpenMP), FP32 versus INT8 quantization results, and a small quantization demo. Looks like a clean technical project page with bar charts.">
+<style>
+:root{--bg:#fafaf7;--fg:#1c1c1a;--muted:#6b6b66;--card:#ffffff;--line:#e3e3dd;--a:#2f6fed;--b:#d9822b;--c:#2e9d6b;--d:#8a5cd6;--r:#c44;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15161a;--fg:#ececea;--muted:#9a9a94;--card:#1e2026;--line:#2e3038;--a:#6b9bff;--b:#f0a054;--c:#4cc38a;--d:#a888f0;--r:#ee7777}}
+:root[data-theme="dark"]{--bg:#15161a;--fg:#ececea;--muted:#9a9a94;--card:#1e2026;--line:#2e3038;--a:#6b9bff;--b:#f0a054;--c:#4cc38a;--d:#a888f0;--r:#ee7777}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:860px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:clamp(26px,5vw,38px);line-height:1.15;margin:0 0 10px}
+h2{font-size:22px;margin:44px 0 6px}
+p{margin:6px 0 14px}
+.sub{color:var(--muted);max-width:640px}
+a{color:var(--a)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:24px 0}
+.stat,.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.stat b{display:block;font-size:26px}
+.stat span{color:var(--muted);font-size:13px}
+.scroll{overflow-x:auto}
+svg{max-width:100%;height:auto;display:block}
+svg text{fill:var(--fg);font:12px -apple-system,Segoe UI,sans-serif}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.tabs button{border:1px solid var(--line);background:var(--card);color:var(--fg);padding:7px 12px;border-radius:999px;cursor:pointer;font-size:14px}
+.tabs button.on{background:var(--a);color:#fff;border-color:var(--a)}
+.row{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center;margin:9px 0;font-size:14px}
+.track{background:var(--line);border-radius:6px;height:26px;position:relative;overflow:hidden}
+.fill{height:100%;border-radius:6px;transition:width .5s;display:flex;align-items:center;padding-left:8px;color:#fff;font-size:12px;white-space:nowrap}
+.note{color:var(--muted);font-size:13px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}
+input[type=range]{width:100%}
+.take{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.take .card b{display:block;margin-bottom:4px}
+footer{margin-top:48px;color:var(--muted);font-size:13px}
+@media (max-width:520px){.row{grid-template-columns:96px 1fr;font-size:13px}}
+</style>
+</head>
+<body>
+<main>
+<h1>C++ Neural Network Inference Engine</h1>
+<p class="sub">A from-scratch C++ engine that runs an MNIST neural network trained in PyTorch. It explores cache-aware matrix multiplication, OpenMP parallelism, and INT8 quantization. Built and benchmarked on an Apple M2. <a href="https://github.com/racheheheit/cpp-neural-network">View the code on GitHub</a>.</p>
+
+<div class="stats">
+<div class="stat"><b>100%</b><span>prediction agreement with PyTorch on 10,000 test images</span></div>
+<div class="stat"><b>97.54%</b><span>INT8 accuracy (FP32: 97.56%)</span></div>
+<div class="stat"><b>74.8%</b><span>less weight memory with INT8</span></div>
+<div class="stat"><b>~32×</b><span>blocked + OpenMP vs naive matmul (N=1024)</span></div>
+</div>
+
+<h2>1. The pipeline</h2>
+<p class="sub">Training happens in PyTorch. Inference never touches PyTorch: the weights are exported to text files and run by the C++ engine.</p>
+<div class="scroll"><svg viewBox="0 0 820 130" role="img" aria-label="Pipeline: PyTorch training, export weights, C++ engine, validation">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#999"/></marker></defs>
+<g fill="none" stroke-width="1.5">
+<rect x="6" y="30" width="170" height="70" rx="10" stroke="var(--a)"/>
+<rect x="226" y="30" width="170" height="70" rx="10" stroke="var(--b)"/>
+<rect x="446" y="30" width="170" height="70" rx="10" stroke="var(--c)"/>
+<rect x="666" y="30" width="148" height="70" rx="10" stroke="var(--d)"/>
+<path d="M176 65H224M396 65H444M616 65H664" stroke="#999" marker-end="url(#ar)"/>
+</g>
+<text x="91" y="58" text-anchor="middle" font-weight="600">PyTorch</text><text x="91" y="76" text-anchor="middle">train MLP, Adam</text>
+<text x="311" y="58" text-anchor="middle" font-weight="600">Export</text><text x="311" y="76" text-anchor="middle">weights to .txt</text>
+<text x="531" y="58" text-anchor="middle" font-weight="600">C++ engine</text><text x="531" y="76" text-anchor="middle">FP32 / OpenMP / INT8</text>
+<text x="740" y="58" text-anchor="middle" font-weight="600">Validate</text><text x="740" y="76" text-anchor="middle">vs PyTorch, 10k imgs</text>
+</svg></div>
+
+<div class="card" style="margin-top:14px">
+<b>The network: 784 → 128 → 64 → 10 (109,386 parameters)</b>
+<div class="scroll"><svg viewBox="0 0 700 150" role="img" aria-label="MLP layer sizes">
+<g stroke-width="1.5" fill="none">
+<rect x="40" y="10" width="70" height="130" rx="8" stroke="var(--a)"/>
+<rect x="230" y="40" width="70" height="70" rx="8" stroke="var(--b)"/>
+<rect x="420" y="55" width="70" height="40" rx="8" stroke="var(--c)"/>
+<rect x="600" y="62" width="60" height="26" rx="8" stroke="var(--d)"/>
+<path d="M110 75H228M300 75H418M490 75H598" stroke="#999" marker-end="url(#ar)"/>
+</g>
+<g text-anchor="middle"><text x="75" y="80">784</text><text x="265" y="80">128</text><text x="455" y="80">64</text><text x="630" y="80">10</text>
+<text x="169" y="66">matmul + bias</text><text x="169" y="94">ReLU</text>
+<text x="359" y="66">matmul + bias</text><text x="359" y="94">ReLU</text>
+<text x="544" y="66">matmul + bias</text>
+<text x="75" y="148">pixels</text><text x="630" y="112">logits → argmax</text></g>
+</svg></div>
+<p class="note">One 28×28 image is flattened to 784 inputs. Almost all the compute is matrix multiplication, which is why the matmul kernel matters most.</p>
+</div>
+
+<h2>2. Matrix multiplication: four kernels</h2>
+<p class="sub">Same math, same answer (verified, max difference 0), very different speed. Bars use a log scale because the naive version is so much slower.</p>
+<div class="tabs" id="tabs"></div>
+<div class="card" id="bars"></div>
+<p class="note">Standalone benchmark in double precision, single run on the M2. Run-to-run variance was noticeable, so treat the numbers as indicative.</p>
+<div class="two">
+<div class="card"><b>Loop reordering won big.</b><br>Switching to i-k-j order makes memory reads sequential: roughly 8× faster at N=1024 with no extra cores.</div>
+<div class="card"><b>Blocking did not beat reordering.</b><br>On this chip, tiling never won for block sizes 32 to 128. Likely the M2’s large caches and prefetcher (not profiled, so unconfirmed).</div>
+</div>
+
+<h2>3. FP32 vs INT8</h2>
+<p class="sub">Full network, 10,000 MNIST images, 5 measured runs.</p>
+<div class="two">
+<div class="card"><b>Average latency (ms, lower is better)</b><div id="lat"></div></div>
+<div class="card"><b>Weight memory (KB, lower is better)</b><div id="mem"></div></div>
+</div>
+<div class="card" style="margin-top:14px">
+<b>INT8 accuracy: 97.54%</b> vs 97.56% for FP32 (a 0.02 point drop), with 99.92% prediction agreement.<br>
+<span class="note">INT8 is smaller but 6.4× slower for now, because its matmul is scalar and single-threaded while FP32 uses blocking and OpenMP. Lower precision only pays off with SIMD and parallel kernels.</span>
+</div>
+
+<h2>4. How INT8 quantization works</h2>
+<p class="sub">Each output channel gets a scale factor. A weight is divided by the scale and rounded to a signed 8-bit integer. Try it: this demo assumes a channel whose largest weight is 1.0.</p>
+<div class="card">
+<label for="w">FP32 weight: <span class="mono" id="wv"></span></label>
+<input type="range" id="w" min="-100" max="100" value="37">
+<div class="mono" id="qout" style="margin-top:10px;line-height:1.8"></div>
+<p class="note">Scale = max|w| / 127. Matmul then runs on INT8 values with INT32 accumulation, and results are dequantized to FP32 after each layer. The tiny rounding error per weight is why accuracy barely moves.</p>
+</div>
+
+<h2>Takeaways</h2>
+<div class="take">
+<div class="card"><b>Memory access order matters</b>Same arithmetic, up to ~8× to 23× faster just by reordering loops.</div>
+<div class="card"><b>Measure, don’t assume</b>Cache blocking is not automatically faster; the hardware decides.</div>
+<div class="card"><b>Smaller is not faster</b>INT8 cut memory by 75% but needs hardware-aware kernels to cut latency.</div>
+</div>
+
+<footer>Source and full write-up: <a href="https://github.com/racheheheit/cpp-neural-network">github.com/racheheheit/cpp-neural-network</a></footer>
+</main>
+<script>
+var DATA={
+"N=1024 · block 64":[2095.74,269.629,384.215,64.6086],
+"N=2048 · block 32":[50903.4,2747.74,3449.65,1196.36],
+"N=2048 · block 64":[51016.8,3441.77,4990.38,1504.17],
+"N=2048 · block 128":[52246.2,2247.6,2797.1,1414.63]};
+var NAMES=["Naive","Loop-reordered","Cache-blocked","Blocked + OpenMP"];
+var COLS=["var(--r)","var(--b)","var(--a)","var(--c)"];
+var keys=Object.keys(DATA),cur=keys[0];
+function fmt(v){return v>=1000?(v/1000).toFixed(2)+" s":v.toFixed(1)+" ms"}
+function bars(){
+  var d=DATA[cur],lo=Math.log10(30),hi=Math.log10(60000),h="";
+  for(var i=0;i<4;i++){
+    var w=Math.max(4,(Math.log10(d[i])-lo)/(hi-lo)*100);
+    h+='<div class="row"><div>'+NAMES[i]+'</div><div class="track"><div class="fill" style="width:'+w+'%;background:'+COLS[i]+'">'+fmt(d[i])+' · '+(d[0]/d[i]).toFixed(1)+'×</div></div></div>';
+  }
+  document.getElementById("bars").innerHTML=h;
+  var t=document.getElementById("tabs").children;
+  for(var j=0;j<t.length;j++)t[j].className=(keys[j]===cur)?"on":"";
+}
+(function(){
+  var tb=document.getElementById("tabs");
+  keys.forEach(function(k){
+    var b=document.createElement("button");b.textContent=k;
+    b.onclick=function(){cur=k;bars()};tb.appendChild(b);
+  });
+  bars();
+})();
+function two(id,a,b,unit,max){
+  var el=document.getElementById(id);
+  el.innerHTML='<div class="row"><div>FP32 + OpenMP</div><div class="track"><div class="fill" style="width:'+(a/max*100)+'%;background:var(--c)">'+a+unit+'</div></div></div>'+
+  '<div class="row"><div>INT8 (scalar)</div><div class="track"><div class="fill" style="width:'+(b/max*100)+'%;background:var(--d)">'+b+unit+'</div></div></div>';
+}
+two("lat",114.8,740.7," ms",740.7);
+two("mem",426.5,107.4," KB",426.5);
+var sl=document.getElementById("w");
+function q(){
+  var w=sl.value/100,s=1/127,qi=Math.round(w/s),dq=qi*s;
+  document.getElementById("wv").textContent=w.toFixed(3);
+  document.getElementById("qout").innerHTML="INT8 value: <b>"+qi+"</b> (range −127 to 127)<br>Dequantized: <b>"+dq.toFixed(4)+"</b><br>Rounding error: <b>"+Math.abs(w-dq).toExponential(2)+"</b>";
+}
+sl.oninput=q;q();
+</script>
+</body>
+</html>
