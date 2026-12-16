@@ -58,3 +58,13 @@ nn_engine
 # Generated test data
 pytorch_logits.txt
 test_input.txt
+build/
+venv/
+__pycache__/
+*.o
+full_network_bench*
+omp_test
+quantization_bench
+test_engine_omp
+test_int8
+test_matrix_omp
