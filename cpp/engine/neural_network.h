@@ -1,13 +1,25 @@
 #ifndef NEURAL_NETWORK_H
 #define NEURAL_NETWORK_H
-#include <string>
-#include "matrix.h"
-#include <vector>
 
-class NeuralNetwork {
+#include <array>
+#include <string>
+#include <vector>
+#include "quantized_matrix.h"
+
+#include "matrix.h"
+
+enum class MatmulStrategy
+{
+    Naive,
+    Reordered,
+    Optimized,
+    OptimizedOMP
+};
+
+class NeuralNetwork
+{
 
 private:
-
     // Layer 1: 784 -> 128
     Matrix W1;
     std::vector<float> b1;
@@ -20,19 +32,24 @@ private:
     Matrix W3;
     std::vector<float> b3;
 
-public:
+    QuantizedMatrix QW1;
+    QuantizedMatrix QW2;
+    QuantizedMatrix QW3;
 
+    bool quantizedReady = false;
+
+public:
     NeuralNetwork();
 
-    // Forward propagation
-    Matrix forward(const Matrix& input);
+    // Forward propagation with configurable multiplication
+    Matrix forward(
+        const Matrix &input,
+        MatmulStrategy strategy = MatmulStrategy::Optimized,
+        const std::array<size_t, 3> &blockSizes = {128, 64, 16});
+    Matrix forwardINT8(const Matrix &input);
+    std::vector<int> predict(const Matrix &input);
 
-    // Predict digit for each input image
-    std::vector<int> predict(const Matrix& input);
-
-    void loadWeights(const std::string& directory);
+    void loadWeights(const std::string &directory);
 };
-
-
 
 #endif

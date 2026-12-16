@@ -1,20 +1,21 @@
+
 C++ Neural Network Inference Engine
 
-A custom C++ neural network inference engine designed to explore CPU-level optimisation techniques for deep learning workloads, including cache-blocked matrix multiplication, parallel execution, and INT8 quantisation.
+A custom C++ neural network inference engine designed to explore CPU-level optimization techniques for deep learning workloads, including cache-blocked matrix multiplication, loop reordering, OpenMP parallelization, and INT8 quantization.
 
-The project uses PyTorch for model training and a custom-built C++ engine for inference. The objective is to understand how low-level CPU optimisations can improve neural network inference performance while maintaining numerical accuracy.
+The project uses PyTorch for model training and a custom-built C++ engine for inference. It investigates how low-level CPU optimizations, memory locality, parallel execution, and numerical quantization affect neural network inference performance.
 
 ⸻
 
-Project Overview
+Project Overview:
 
-Deep learning frameworks such as PyTorch provide high-level abstractions for training and deploying neural networks. However, their underlying computation involves operations such as matrix multiplication, memory access, and activation functions.
+Deep learning frameworks such as PyTorch provide high-level abstractions for training and deploying neural networks. However, their underlying computations rely on operations such as matrix multiplication, memory access, and activation functions.
 
 This project implements a lightweight neural network inference engine in C++ to investigate these operations at a lower level.
 
 A neural network is first trained using PyTorch. Its learned weights and biases are exported and loaded into the custom C++ engine, which independently performs forward propagation.
 
-Different matrix multiplication strategies will subsequently be benchmarked to evaluate their computational efficiency.
+Multiple matrix multiplication strategies are implemented and benchmarked to evaluate their computational efficiency. The project also explores INT8 quantization to investigate the trade-off between model accuracy, memory consumption, and inference latency.
 
 Architecture
 
@@ -27,6 +28,8 @@ Linear Layer 2	128	64	ReLU
 Linear Layer 3	64	10	None
 
 The network accepts flattened 28 × 28 grayscale images and produces 10 output logits corresponding to digits 0–9.
+
+Total trainable parameters: 109,386
 
 Technology Stack
 
@@ -42,12 +45,15 @@ Libraries and Tools
 * pybind11
 * CMake
 * Clang / LLVM
-* OpenMP (planned)
+* OpenMP
+* Git
 
 Development Environment
 
 * macOS
 * Apple Silicon (M2)
+
+⸻
 
 Project Structure
 
@@ -62,13 +68,20 @@ nn-engine/
 │   │   ├── matrix.cpp
 │   │   ├── neural_network.h
 │   │   ├── neural_network.cpp
+│   │   ├── quantized_matrix.h
+│   │   ├── quantized_matrix.cpp
 │   │   ├── test_matrix.cpp
 │   │   ├── test_operations.cpp
 │   │   ├── test_engine.cpp
-│   │   └── test_batch_inference.cpp
+│   │   ├── test_batch_inference.cpp
+│   │   └── test_int8.cpp
 │   │
-│   ├── benchmarks/
-│   │   └── matmul_bench.cpp
+│   ├── benchmark/
+│   │   ├── matmul_bench.cpp
+│   │   ├── layer_bench.cpp
+│   │   ├── engine_bench.cpp
+│   │   ├── full_network_bench.cpp
+│   │   └── quantization_bench.cpp
 │   │
 │   └── mnist_loader.cpp
 │
@@ -78,7 +91,7 @@ nn-engine/
 │   ├── evaluate.py
 │   ├── export_weights.py
 │   ├── test_loader.py
-│   ├── export_test_sample.py
+│   ├── export_test_samples.py
 │   ├── export_test_batch.py
 │   └── compare_outputs.py
 │
@@ -96,9 +109,10 @@ nn-engine/
 │       ├── network.4.weight.txt
 │       └── network.4.bias.txt
 │
-├── build/
 ├── CMakeLists.txt
 └── README.md
+
+⸻
 
 1. Dataset Loading — C++
 
@@ -110,34 +124,36 @@ The loader:
 * Validates IDX magic numbers.
 * Extracts image dimensions and dataset size.
 * Converts pixel values into floating-point representations.
-* Normalises pixel intensities to the range [0, 1].
+* Normalizes pixel intensities to the range [0, 1].
 * Supports shuffling and mini-batch generation.
 
 The C++ loader is exposed to Python using pybind11, allowing the PyTorch training pipeline to use the same dataset-loading implementation.
 
-Dataset dimensions:
+Dataset Dimensions
 
-* Training images: 60,000
-* Testing images: 10,000
-* Image dimensions: 28 × 28
-* Features per image: 784
+Parameter	Value
+Training Images	60,000
+Testing Images	10,000
+Image Dimensions	28 × 28
+Features per Image	784
+Output Classes	10
 
 2. Model Training — PyTorch
 
 The neural network is trained using PyTorch.
 
-Training configuration:
+Training Configuration
 
 Parameter	Value
 Dataset	MNIST
 Architecture	784 → 128 → 64 → 10
-Optimiser	Adam
+Optimizer	Adam
 Learning Rate	0.001
 Loss Function	Cross Entropy
 Batch Size	64
 Epochs	5
 
-Training Results:
+Training Results
 
 Epoch	Training Loss	Training Accuracy
 1	0.3411	90.38%
@@ -146,7 +162,7 @@ Epoch	Training Loss	Training Accuracy
 4	0.0718	97.73%
 5	0.0549	98.25%
 
-Test Performance:
+Test Performance
 
 Metric	Result
 Test Loss	0.0806
@@ -182,12 +198,14 @@ This ensures that the custom implementation performs the same mathematical opera
 
 A Matrix class has been implemented using a row-major contiguous std::vector<float> representation.
 
-The matrix module currently supports:
+The matrix module supports:
 
-* Matrix construction and initialisation.
+* Matrix construction and initialization.
 * Element access.
 * Naive matrix multiplication.
+* Loop-reordered matrix multiplication.
 * Cache-blocked matrix multiplication.
+* OpenMP-parallelized cache-blocked multiplication.
 * Bias addition.
 * ReLU activation.
 
@@ -197,13 +215,19 @@ Naive Matrix Multiplication
 
 Implements conventional matrix multiplication using nested loops.
 
+Loop-Reordered Matrix Multiplication
+
+Changes the loop ordering to improve memory access patterns and cache locality.
+
 Cache-Blocked Matrix Multiplication
 
-Divides matrix operations into smaller blocks to improve data locality and encourage better CPU cache utilisation.
+Divides matrix operations into smaller blocks to improve data locality and encourage better CPU cache utilization.
 
-The current blocked implementation uses a configurable block size, with 32 used by the neural network’s forward pass.
+OpenMP-Parallelized Matrix Multiplication
 
-These implementations will serve as the foundation for subsequent performance experiments.
+Parallelizes the outer block iteration using OpenMP, allowing multiple CPU threads to process independent output regions.
+
+Different block sizes and execution strategies were benchmarked to investigate their impact on performance.
 
 5. Custom Neural Network Inference — C++
 
@@ -248,25 +272,106 @@ To verify the correctness of the custom C++ inference engine, identical MNIST in
 
 Their output logits are compared numerically.
 
-Validation Results — 100 Images
+Validation Results — 10,000 Images
 
 Metric	Result
-Images Tested	100
-Mean Absolute Error (MAE)	5.706999 × 10⁻⁷
-Maximum Absolute Error	2.9 × 10⁻⁶
+Images Tested	10,000
+Mean Absolute Error	6.01 × 10⁻⁷
+Maximum Absolute Error	Approximately 7.7 × 10⁻⁶
 Prediction Agreement	100%
 
-Mean Absolute Error:
+The extremely small numerical differences demonstrate strong agreement between the original PyTorch model and the custom FP32 C++ implementation.
 
-MAE = (1/N) × Σ |PyTorch Output − C++ Output|
+7. INT8 Quantization
 
-Maximum Absolute Error:
+The project implements a custom INT8 quantization pipeline to investigate the impact of reduced numerical precision on neural network inference.
 
-Maximum Absolute Error = max |PyTorch Output − C++ Output|
+The objective is to reduce weight storage while maintaining classification accuracy.
 
-All 100 images produced identical predicted classes across both implementations.
+Quantization Strategy
 
-The extremely small numerical differences demonstrate strong agreement between the two implementations on the tested batch.
+The implementation includes:
+
+* Per-output-channel weight quantization.
+* Dynamic activation quantization.
+* INT8 weight and activation representation.
+* INT8 × INT8 multiplication.
+* INT32 accumulation.
+* FP32 dequantization between layers.
+* FP32 bias addition and ReLU activation.
+
+Weights are quantized using scaling factors calculated independently for each output channel.
+
+The resulting INT8 weights are stored using signed 8-bit integers.
+
+The current implementation uses a hybrid quantized inference pipeline: matrix multiplication is performed using INT8 operands and INT32 accumulation, while layer outputs are dequantized back to FP32 before subsequent operations.
+
+INT8 Validation Results — 10,000 Images
+
+Metric	FP32	INT8
+Test Accuracy	97.56%	97.54%
+Prediction Agreement	-	99.92%
+
+Additional numerical results:
+
+Metric	Result
+Mean Absolute Error	0.0567253
+Maximum Absolute Error	0.347451
+Accuracy Difference	0.02 percentage points
+
+The INT8 implementation maintains nearly identical classification accuracy, with 99.92% prediction agreement against the FP32 implementation.
+
+Weight Memory Comparison
+
+Metric	FP32	INT8
+Weight Memory	426.5 KB	107.414 KB
+
+Weight memory reduction: 74.815%
+
+The INT8 representation reduces weight storage by approximately 75%, including the storage required for per-output-channel scaling factors.
+
+8. Performance Benchmarking
+
+The engine includes benchmarks for evaluating matrix multiplication, individual network layers, and complete neural network inference.
+
+The FP32 implementation uses cache-blocked matrix multiplication with OpenMP parallelization.
+
+The INT8 implementation currently uses scalar integer matrix multiplication.
+
+FP32 vs INT8 Inference Benchmark
+
+Benchmark configuration:
+
+* Dataset: MNIST
+* Test images: 10,000
+* Measured iterations: 5
+* OpenMP threads: 4 for FP32
+* FP32 block sizes: 256, 64, 16
+* One warm-up iteration
+
+Results
+
+Metric	FP32 + OpenMP	INT8
+Average Latency	114.767 ms	740.650 ms
+Median Latency	114.947 ms	735.342 ms
+Throughput	86,996.9 images/sec	13,599.1 images/sec
+Weight Memory	426.5 KB	107.414 KB
+
+Performance Analysis
+
+The current scalar INT8 implementation is approximately 6.4× slower than the optimized FP32 implementation.
+
+This is primarily attributable to differences in the implementations:
+
+* FP32 benefits from cache-blocked matrix multiplication.
+* FP32 uses OpenMP parallel execution.
+* INT8 currently uses scalar matrix multiplication.
+* Dynamic activation quantization introduces additional processing overhead.
+* Each layer requires dequantization before the next layer.
+
+The results demonstrate that reducing numerical precision and memory consumption does not automatically guarantee faster inference.
+
+Hardware-aware integer instructions, SIMD optimization, and parallelized quantized matrix multiplication are potential directions for further improvement.
 
 ⸻
 
@@ -280,66 +385,50 @@ Model training and evaluation	Completed
 Trained weight export	Completed
 C++ Matrix implementation	Completed
 Naive matrix multiplication	Completed
-Cache-blocked matrix multiplication	Implemented
+Loop-reordered matrix multiplication	Completed
+Cache-blocked matrix multiplication	Completed
+OpenMP parallelization	Completed
 Bias addition and ReLU	Completed
 C++ neural network inference	Completed
-Single-image numerical validation	Completed
-100-image numerical validation	Completed
-Full 10,000-image validation	Upcoming
-Kernel performance benchmarking	Upcoming
-OpenMP parallelisation	Upcoming
-INT8 quantisation	Upcoming
+PyTorch vs C++ numerical validation	Completed
+Full 10,000-image FP32 validation	Completed
+INT8 weight quantization	Completed
+INT8 activation quantization	Completed
+INT32 accumulation	Completed
+Full 10,000-image INT8 validation	Completed
+FP32 vs INT8 benchmarking	Completed
+Memory reduction analysis	Completed
 
-Roadmap
+Future Improvements
 
-Phase 1 — Foundation
+Potential future directions include:
 
-* Implement MNIST loader in C++.
-* Integrate C++ loader with Python using pybind11.
-* Train an MLP using PyTorch.
-* Export trained weights.
-
-Phase 2 — C++ Inference Engine
-
-* Implement custom Matrix class.
-* Implement naive matrix multiplication.
-* Implement cache-blocked matrix multiplication.
-* Implement bias addition and ReLU.
-* Implement neural network forward propagation.
-* Implement prediction.
-* Validate C++ output against PyTorch on 100 images.
-
-Phase 3 — Performance Optimisation
-
-* Validate numerical correctness across all 10,000 test images.
-* Benchmark naive matrix multiplication.
-* Benchmark loop-reordered multiplication.
-* Benchmark cache-blocked multiplication.
-* Experiment with different block sizes.
-* Implement OpenMP parallelisation.
-* Compare single-threaded and multithreaded performance.
-
-Phase 4 — Quantisation
-
-* Implement INT8 weight quantisation.
-* Implement activation quantisation.
-* Introduce INT32 accumulation.
-* Implement requantisation.
-* Measure accuracy degradation.
-* Benchmark INT8 against FP32 inference.
-
-Phase 5 — Final Evaluation
-
-* Compare latency and throughput.
-* Analyse memory consumption.
-* Evaluate speedup across kernel implementations.
-* Document experimental findings.
-* Prepare performance visualisations.
+* SIMD-accelerated INT8 matrix multiplication.
+* Parallelized quantized matrix multiplication.
+* Hardware-aware integer computation.
+* Improved activation quantization strategies.
+* Fully integer-only inference.
+* More extensive CPU performance profiling.
+* Evaluation across different CPU architectures.
 
 ⸻
 
 Project Objective
 
-The ultimate goal is to build a lightweight C++ neural network inference engine and investigate how memory locality, CPU parallelism, and numerical quantisation affect inference performance.
+The ultimate goal is to build a lightweight C++ neural network inference engine and investigate how memory locality, CPU parallelism, and numerical quantization affect inference performance.
 
-Rather than relying entirely on high-level deep learning frameworks, this project explores the underlying computational operations and their optimisation at the CPU level.
+Rather than relying entirely on high-level deep learning frameworks, this project explores the underlying computational operations and their optimization at the CPU level.
+
+The experimental results demonstrate that:
+
+* Cache-aware computation and parallel execution can substantially improve FP32 inference performance.
+* INT8 quantization can reduce weight storage by approximately 75% while preserving classification accuracy.
+* Numerical precision, memory efficiency, and execution speed involve important engineering trade-offs.
+* Hardware-aware optimization is essential to fully exploit reduced-precision computation.
+
+Three things to check before pushing
+
+1. Project structure: Your actual folder is cpp/benchmark/, not cpp/benchmarks/. I’ve used the singular directory.
+2. CMake: Make sure quantized_matrix.cpp is included in your CMake target if you build through CMake.
+3. Data files: Don’t commit the entire MNIST dataset or Python virtual environment unnecessarily. Include instructions for downloading the dataset.
+

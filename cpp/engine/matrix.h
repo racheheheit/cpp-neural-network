@@ -33,6 +33,12 @@ Matrix multiplyBlocked(
     size_t blockSize
 );
 
+Matrix multiplyBlockedOMP(
+    const Matrix& A,
+    const Matrix& B,
+    size_t blockSize
+);
+
 void addBias(Matrix& A, const std::vector<float>& bias);
 
 void relu(Matrix& A);

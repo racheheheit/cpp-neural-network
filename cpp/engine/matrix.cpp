@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 #include <algorithm>
+#include <omp.h>
 
 
 // Constructor
@@ -156,6 +157,51 @@ Matrix multiplyBlocked(
 
                         for (size_t j = jj; j < jEnd; j++) {
 
+                            C(i, j) += a * B(k, j);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return C;
+}
+
+
+Matrix multiplyBlockedOMP(
+    const Matrix& A,
+    const Matrix& B,
+    size_t blockSize
+) {
+    if (A.cols != B.rows) {
+        throw std::invalid_argument("Incompatible matrix dimensions");
+    }
+
+    if (blockSize == 0) {
+        throw std::invalid_argument("Block size cannot be zero");
+    }
+
+    Matrix C(A.rows, B.cols);
+
+    #pragma omp parallel for schedule(static)
+    for (size_t ii = 0; ii < A.rows; ii += blockSize) {
+
+        for (size_t kk = 0; kk < A.cols; kk += blockSize) {
+
+            for (size_t jj = 0; jj < B.cols; jj += blockSize) {
+
+                size_t iEnd = std::min(ii + blockSize, A.rows);
+                size_t kEnd = std::min(kk + blockSize, A.cols);
+                size_t jEnd = std::min(jj + blockSize, B.cols);
+
+                for (size_t i = ii; i < iEnd; i++) {
+
+                    for (size_t k = kk; k < kEnd; k++) {
+
+                        float a = A(i, k);
+
+                        for (size_t j = jj; j < jEnd; j++) {
                             C(i, j) += a * B(k, j);
                         }
                     }

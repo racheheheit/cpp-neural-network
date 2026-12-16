@@ -26,7 +26,7 @@ dataset = mnist_cpp.MNISTDataset()
 dataset.load_images("data/MNIST/raw/t10k-images-idx3-ubyte")
 dataset.load_labels("data/MNIST/raw/t10k-labels-idx1-ubyte")
 
-# Select first 10000 images
+# Select first 100 images
 batch_size = 10000
 images = []
 
